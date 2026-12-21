@@ -21,6 +21,29 @@ public sealed record PresetOpOption(PresetOp Op, string Label)
     public override string ToString() => Label;
 }
 
+/// <summary>An <see cref="ObservableCollection{T}"/> that replaces its contents with a single Reset event.</summary>
+public sealed class BulkObservableCollection<T> : ObservableCollection<T>
+{
+    public void ReplaceAll(IReadOnlyList<T> items)
+    {
+        CheckReentrancy();
+        Items.Clear();
+        if (Items is List<T> list)
+        {
+            list.Capacity = Math.Max(list.Capacity, items.Count);
+            list.AddRange(items);
+        }
+        else
+        {
+            foreach (var item in items) Items.Add(item);
+        }
+        OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new System.Collections.Specialized.NotifyCollectionChangedEventArgs(
+            System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+    }
+}
+
 /// <summary>A list of one entity kind with search, presets, mass edit and the detail editor.</summary>
 public sealed partial class BrowserViewModel : ObservableObject
 {
@@ -33,9 +56,25 @@ public sealed partial class BrowserViewModel : ObservableObject
     private readonly Func<IReadOnlyList<Entity>>? _source;
     private List<EntityRow> _selection = [];
     private bool _refreshQueued;
+    private bool _isActive = true;
+    private bool _dirty;
+    private bool _fullRefreshNeeded;
+    private readonly HashSet<Entity> _dirtyEntities = [];
     private string? _sortKey;
     private bool _sortDescending;
     private bool _truncated;
+
+    /// <summary>False while another page is showing, so edits don't re-read hidden 5,000-row tables.</summary>
+    public bool IsActive
+    {
+        get => _isActive;
+        set
+        {
+            if (_isActive == value) return;
+            _isActive = value;
+            if (value && _dirty) { _dirty = false; QueueRefresh(); }
+        }
+    }
 
     /// <summary>The column the rows are ordered by, and which way; the view marks its header.</summary>
     public string? SortKey => _sortKey;
@@ -45,7 +84,7 @@ public sealed partial class BrowserViewModel : ObservableObject
     public EntityKind Kind { get; }
     public string Title { get; }
     public IReadOnlyList<ColumnDef> Columns { get; }
-    public ObservableCollection<EntityRow> Rows { get; } = [];
+    public BulkObservableCollection<EntityRow> Rows { get; } = [];
     public ObservableCollection<FilterRowViewModel> Filters { get; } = [];
     public IReadOnlyList<PropertyDef> FilterProperties { get; }
     public IReadOnlyList<PropertyDef> EditableProperties { get; }
@@ -105,7 +144,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         QuickPresets = forKind.Where(p => p.Quick).ToList();
         OtherPresets = forKind.Where(p => !p.Quick).ToList();
 
-        session.ValuesChanged += QueueRefresh;
+        session.EntitiesChanged += OnEntitiesChanged;
         session.CopiedStatsChanged += () => Editor?.NotifyCopiedStats();
         ImageService.Instance.Changed += OnPicturesChanged;
         Search();
@@ -229,11 +268,16 @@ public sealed partial class BrowserViewModel : ObservableObject
         var query = new SearchQuery { Kind = Kind, Source = source, Text = SearchText, Filters = filters, SortKey = _sortKey, SortDescending = _sortDescending };
         var found = SearchEngine.Run(_session, query);
         _truncated = found.Count >= query.Limit;
-        var rows = found.Select(e => new EntityRow(e)).ToList();
-        foreach (var r in rows) r.Refresh(_session, Columns);
+        var pending = _session.Changes.Pending.Select(p => p.Entity).ToHashSet();
+        var rows = new List<EntityRow>(found.Count);
+        foreach (var e in found)
+        {
+            var r = new EntityRow(e);
+            r.Refresh(_session, Columns, pending);
+            rows.Add(r);
+        }
 
-        Rows.Clear();
-        foreach (var r in rows) Rows.Add(r);
+        Rows.ReplaceAll(rows);
         IsEmpty = Rows.Count == 0;
 
         var total = source?.Count ?? _session.GetAll(Kind).Count;
@@ -255,8 +299,7 @@ public sealed partial class BrowserViewModel : ObservableObject
             return;
         }
         var sorted = Sort(Rows, key, _sortDescending);
-        Rows.Clear();
-        foreach (var r in sorted) Rows.Add(r);
+        Rows.ReplaceAll(sorted);
     }
 
     private static List<EntityRow> Sort(IEnumerable<EntityRow> rows, string key, bool descending)
@@ -266,15 +309,39 @@ public sealed partial class BrowserViewModel : ObservableObject
         return list;
     }
 
+    private void OnEntitiesChanged(IReadOnlyCollection<Entity>? entities)
+    {
+        if (entities is null) _fullRefreshNeeded = true;
+        else foreach (var e in entities) _dirtyEntities.Add(e);
+        QueueRefresh();
+    }
+
     private void QueueRefresh()
     {
+        if (!_isActive) { _dirty = true; return; }
         if (_refreshQueued) return;
         _refreshQueued = true;
         Dispatcher.UIThread.Post(() =>
         {
             _refreshQueued = false;
-            foreach (var r in Rows) r.Refresh(_session, Columns);
-            Editor?.Reload();
+            if (!_isActive) { _dirty = true; return; }
+            var full = _fullRefreshNeeded;
+            _fullRefreshNeeded = false;
+            var targets = full ? null : _dirtyEntities.ToHashSet();
+            _dirtyEntities.Clear();
+
+            var pending = _session.Changes.Pending.Select(p => p.Entity).ToHashSet();
+            if (targets is null)
+            {
+                foreach (var r in Rows) r.Refresh(_session, Columns, pending);
+                Editor?.Reload();
+            }
+            else if (targets.Count > 0)
+            {
+                foreach (var r in Rows)
+                    if (targets.Contains(r.Entity)) r.Refresh(_session, Columns, pending);
+                if (Editor is { } ed && targets.Contains(ed.Entity)) ed.Reload();
+            }
         }, DispatcherPriority.Background);
     }
 

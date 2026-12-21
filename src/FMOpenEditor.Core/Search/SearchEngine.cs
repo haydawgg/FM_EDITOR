@@ -60,7 +60,29 @@ public static class SearchEngine
         }
         if (sortKey is null) return results;
 
-        var keyed = results.Select(e => (Entity: e, Key: SortValue(session, e, sortKey))).ToList();
+        var sortDef = PropertyCatalog.Get(query.Kind, sortKey);
+        IReadOnlyList<object?> sortRaw;
+        if (!sortDef.IsDerived)
+        {
+            sortRaw = session.Database.ReadMany(results, sortKey);
+        }
+        else
+        {
+            var arr = new object?[results.Count];
+            for (var i = 0; i < results.Count; i++) arr[i] = session.TryRead(results[i], sortKey);
+            sortRaw = arr;
+        }
+
+        var hasChanges = session.Changes.Count > 0 && !sortDef.IsDerived;
+        var keyed = new List<(Entity Entity, object? Key)>(results.Count);
+        for (var i = 0; i < results.Count; i++)
+        {
+            var e = results[i];
+            var v = hasChanges && session.Changes.TryGet(e, sortKey, out var staged) ? staged : sortRaw[i];
+            if (sortDef.Kind == ValueKind.Reference && v is int id && sortDef.RefKind is { } rk)
+                v = session.NameOf(rk, id);
+            keyed.Add((e, v));
+        }
         var sign = query.SortDescending ? -1 : 1;
         keyed.Sort((a, b) => Values.Compare(a.Key, b.Key) * sign);
         return keyed.Take(query.Limit).Select(t => t.Entity).ToList();
@@ -106,7 +128,14 @@ public static class SearchEngine
     public static string Normalize(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return "";
-        var decomposed = s.Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        var trimmed = s.Trim();
+        var ascii = true;
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            if (trimmed[i] >= 128) { ascii = false; break; }
+        }
+        if (ascii) return trimmed.ToLowerInvariant();
+        var decomposed = trimmed.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
         return new string(decomposed.Where(c =>
             System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
     }

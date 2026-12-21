@@ -310,6 +310,21 @@ public sealed class FieldDef
     public bool Verified { get; set; }
 
     [JsonIgnore] public bool IsMapped => !string.IsNullOrWhiteSpace(Offset);
+
+    private nint? _offsetValue;
+    private nint[]? _pathOffsets;
+
+    [JsonIgnore] public nint OffsetValue => _offsetValue ??= (nint)GameDefinition.ParseOffset(Offset!);
+
+    [JsonIgnore]
+    public nint[]? PathOffsets
+    {
+        get
+        {
+            if (Path is null || Path.Count == 0) return null;
+            return _pathOffsets ??= Path.Select(p => (nint)GameDefinition.ParseOffset(p)).ToArray();
+        }
+    }
 }
 
 /// <summary>A place in a record: pointer hops, then an offset.</summary>
@@ -368,8 +383,18 @@ public sealed class ListEntryDef
     public long? NoValue { get; set; }
 
     /// <summary>When set, the entry at this position (0 = first) whatever its key: for lists with no key, such as award bonuses.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Index { get; set; }
+
+    /// <summary>Optional hex bytes placed at the end of a newly appended entry when the list has spare capacity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultTail { get; set; }
+
+    private nint? _keyOffsetValue;
+    private nint? _valueOffsetValue;
+
+    [JsonIgnore] public nint KeyOffsetValue => _keyOffsetValue ??= (nint)GameDefinition.ParseOffset(KeyOffset);
+    [JsonIgnore] public nint ValueOffsetValue => _valueOffsetValue ??= (nint)GameDefinition.ParseOffset(ValueOffset);
 }
 
 /// <summary>How the game prices current ability at one position (see <see cref="GameDefinition.AbilityWeights"/>).</summary>

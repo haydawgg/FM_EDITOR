@@ -50,6 +50,17 @@ public interface IGameDatabase : IDisposable
     object? Read(Entity entity, string key);
     void Write(Entity entity, string key, object? value);
 
+    /// <summary>
+    /// Reads one property for many entities at once (used by search sorting to avoid tens of
+    /// thousands of tiny cross-process syscalls on live games).
+    /// </summary>
+    IReadOnlyList<object?> ReadMany(IReadOnlyList<Entity> entities, string key)
+    {
+        var result = new object?[entities.Count];
+        for (var i = 0; i < entities.Count; i++) result[i] = Read(entities[i], key);
+        return result;
+    }
+
     /// <summary>Re-reads entity lists (players move, regens are created while the game runs).</summary>
     void Refresh();
 }

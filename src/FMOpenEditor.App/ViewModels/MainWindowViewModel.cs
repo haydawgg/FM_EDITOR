@@ -200,8 +200,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnSelectedNavChanged(NavItem? value)
     {
         if (value is null) return;
+        if (CurrentPage is BrowserViewModel prev) prev.IsActive = false;
         if (!_pages.TryGetValue(value, out var page)) _pages[value] = page = value.CreatePage();
         else if (value.RefreshOnOpen && page is BrowserViewModel b) b.SearchCommand.Execute(null);
+        if (page is BrowserViewModel next) next.IsActive = true;
         CurrentPage = page;
         if (!_restoring) Visit(new Spot(value, (page as BrowserViewModel)?.Editor?.Entity));
     }
@@ -254,7 +256,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 try
                 {
                     return (m, new LiveDatabase(m, def, game.ModuleBase, game.ModuleSize,
-                        $"FM {def.Version} · live (build {game.ModuleVersion})", owner: m));
+                        $"FM {def.Version} · live (build {game.ModuleVersion})", owner: m,
+                        cacheKey: $"{game.ModuleVersion}_{game.ModuleSize:X}"));
                 }
                 catch
                 {

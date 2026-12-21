@@ -120,6 +120,7 @@
       <Grid ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="{Binding Tooltip}">
         <TextBlock Classes="label" Classes.pending="{Binding IsPending}" Text="{Binding Label}" Width="{Binding LabelWidth}" />
         <ComboBox Grid.Column="1" ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}"
+                  DropDownOpened="OnReferenceDropDownOpened"
                   IsEnabled="{Binding IsEditable}" HorizontalAlignment="Stretch" IsTextSearchEnabled="True" />
         <!-- Jump to the club / nation / league this points at. -->
         <Button Grid.Column="2" Classes="icon ghost" Margin="4,0,0,0" Command="{Binding OpenCommand}"

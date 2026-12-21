@@ -320,14 +320,25 @@
         "type": "entityPtr",
         "scale": 1,
         "maxLength": 64,
-        "verified": false
+        "verified": true
       },
       "SecondNation": {
-        "offset": null,
+        "path": [
+          "0x78"
+        ],
+        "offset": "0x0",
         "type": "entityPtr",
+        "entry": {
+          "stride": 16,
+          "keyOffset": "0xA",
+          "keyType": "u16",
+          "key": 2312,
+          "valueOffset": "0x0",
+          "defaultTail": "645000FF"
+        },
         "scale": 1,
         "maxLength": 64,
-        "verified": false
+        "verified": true
       },
       "Height": {
         "offset": "-0x5A",
@@ -400,18 +411,40 @@
         "verified": false
       },
       "TrainedAtClub": {
-        "offset": null,
+        "path": [
+          "0x78"
+        ],
+        "offset": "0x0",
         "type": "entityPtr",
+        "entry": {
+          "stride": 16,
+          "keyOffset": "0xA",
+          "keyType": "u16",
+          "key": 18433,
+          "valueOffset": "0x0",
+          "defaultTail": "01FF00FF"
+        },
         "scale": 1,
         "maxLength": 64,
-        "verified": false
+        "verified": true
       },
       "TrainedInNation": {
-        "offset": null,
+        "path": [
+          "0x78"
+        ],
+        "offset": "0x0",
         "type": "entityPtr",
+        "entry": {
+          "stride": 16,
+          "keyOffset": "0xA",
+          "keyType": "u16",
+          "key": 17928,
+          "valueOffset": "0x0",
+          "defaultTail": "02FF00FF"
+        },
         "scale": 1,
         "maxLength": 64,
-        "verified": false
+        "verified": true
       },
       "Looks.SkinTone": {
         "offset": "0x90",

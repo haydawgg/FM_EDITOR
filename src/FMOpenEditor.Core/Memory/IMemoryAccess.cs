@@ -15,6 +15,13 @@ public interface IMemoryAccess
     IEnumerable<MemoryRegion> Regions();
 }
 
+/// <summary>Optional capability to allocate memory using the target game's own allocator.</summary>
+public interface IRemoteAllocator
+{
+    /// <summary>Calls <c>void* func(void* arg0, size_t size)</c> inside the target process.</summary>
+    nint AllocateViaFunction(nint funcAddr, nint arg0, nuint size);
+}
+
 public static class MemoryAccessExtensions
 {
     public static byte[] ReadBytes(this IMemoryAccess m, nint address, int count)
@@ -25,14 +32,62 @@ public static class MemoryAccessExtensions
     }
 
     public static nint ReadPointer(this IMemoryAccess m, nint address) => (nint)m.ReadInt64(address);
-    public static long ReadInt64(this IMemoryAccess m, nint a) => BinaryPrimitives.ReadInt64LittleEndian(m.ReadBytes(a, 8));
-    public static int ReadInt32(this IMemoryAccess m, nint a) => BinaryPrimitives.ReadInt32LittleEndian(m.ReadBytes(a, 4));
-    public static uint ReadUInt32(this IMemoryAccess m, nint a) => BinaryPrimitives.ReadUInt32LittleEndian(m.ReadBytes(a, 4));
-    public static short ReadInt16(this IMemoryAccess m, nint a) => BinaryPrimitives.ReadInt16LittleEndian(m.ReadBytes(a, 2));
-    public static ushort ReadUInt16(this IMemoryAccess m, nint a) => BinaryPrimitives.ReadUInt16LittleEndian(m.ReadBytes(a, 2));
-    public static byte ReadByte(this IMemoryAccess m, nint a) => m.ReadBytes(a, 1)[0];
-    public static float ReadSingle(this IMemoryAccess m, nint a) => BinaryPrimitives.ReadSingleLittleEndian(m.ReadBytes(a, 4));
-    public static double ReadDouble(this IMemoryAccess m, nint a) => BinaryPrimitives.ReadDoubleLittleEndian(m.ReadBytes(a, 8));
+
+    public static long ReadInt64(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[8];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 8);
+        return BinaryPrimitives.ReadInt64LittleEndian(buf);
+    }
+
+    public static int ReadInt32(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[4];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 4);
+        return BinaryPrimitives.ReadInt32LittleEndian(buf);
+    }
+
+    public static uint ReadUInt32(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[4];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 4);
+        return BinaryPrimitives.ReadUInt32LittleEndian(buf);
+    }
+
+    public static short ReadInt16(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[2];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 2);
+        return BinaryPrimitives.ReadInt16LittleEndian(buf);
+    }
+
+    public static ushort ReadUInt16(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[2];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 2);
+        return BinaryPrimitives.ReadUInt16LittleEndian(buf);
+    }
+
+    public static byte ReadByte(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[1];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 1);
+        return buf[0];
+    }
+
+    public static float ReadSingle(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[4];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 4);
+        return BinaryPrimitives.ReadSingleLittleEndian(buf);
+    }
+
+    public static double ReadDouble(this IMemoryAccess m, nint a)
+    {
+        Span<byte> buf = stackalloc byte[8];
+        if (!m.Read(a, buf)) throw new MemoryAccessException(a, 8);
+        return BinaryPrimitives.ReadDoubleLittleEndian(buf);
+    }
 
     public static void WriteChecked(this IMemoryAccess m, nint address, ReadOnlySpan<byte> data)
     {

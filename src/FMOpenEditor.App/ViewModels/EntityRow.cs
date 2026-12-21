@@ -23,7 +23,7 @@ public sealed class EntityRow(Entity entity) : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public void Refresh(EditorSession session, IEnumerable<ColumnDef> columns)
+    public void Refresh(EditorSession session, IEnumerable<ColumnDef> columns, IReadOnlySet<Entity>? pendingEntities = null)
     {
         foreach (var c in columns)
         {
@@ -35,7 +35,9 @@ public sealed class EntityRow(Entity entity) : INotifyPropertyChanged
             if (c.Key == PropertyCatalog.DisplayName) Images.Target(c.Key, Entity.Kind, Entity.Id);
             else if (def.Kind == ValueKind.Reference) Images.Target(c.Key, v is int refId ? def.RefKind : null, v as int? ?? 0);
         }
-        HasPending = session.Changes.Pending.Any(p => p.Entity == Entity);
+        HasPending = pendingEntities is not null
+            ? pendingEntities.Contains(Entity)
+            : session.Changes.Pending.Any(p => p.Entity == Entity);
         // Avalonia's indexer bindings refresh on the indexer property's CLR name, "Item".
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item"));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasPending)));

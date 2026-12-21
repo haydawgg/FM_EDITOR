@@ -16,7 +16,11 @@ public sealed class RelationIndex
     public RelationIndex(EditorSession session)
     {
         _session = session;
-        session.ValuesChanged += _lookups.Clear;
+        session.FieldsChanged += changed =>
+        {
+            if (changed is null) { _lookups.Clear(); return; }
+            foreach (var key in changed) _lookups.Remove(key);
+        };
     }
 
     /// <summary>Every <paramref name="kind"/> whose <paramref name="key"/> points at <paramref name="id"/>.</summary>

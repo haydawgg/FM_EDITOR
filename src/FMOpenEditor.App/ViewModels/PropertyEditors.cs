@@ -186,20 +186,47 @@ public sealed record RefOption(int? Id, string Name)
     public override string ToString() => Name;
 }
 
+public sealed class RefOptionCache
+{
+    private readonly EditorSession _session;
+    private readonly Dictionary<EntityKind, IReadOnlyList<RefOption>> _byKind = [];
+
+    public RefOptionCache(EditorSession session)
+    {
+        _session = session;
+        session.NamesChanged += _byKind.Clear;
+    }
+
+    public IReadOnlyList<RefOption> Get(EntityKind kind)
+    {
+        if (_byKind.TryGetValue(kind, out var cached)) return cached;
+        var list = new List<RefOption>(_session.GetAll(kind).Count + 1)
+        {
+            new(null, "— none —"),
+        };
+        list.AddRange(_session.GetAll(kind)
+            .Select(x => new RefOption(x.Id, _session.NameOf(kind, x.Id)))
+            .OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase));
+        return _byKind[kind] = list;
+    }
+}
+
 public sealed partial class ReferenceEditorViewModel : PropertyEditorViewModel
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EditorSession, RefOptionCache> Caches = new();
+    private static readonly RefOption NoneOption = new(null, "— none —");
+
     private readonly Action<Entity>? _open;
+    private bool _optionsLoaded;
+    private bool _swappingOptions;
 
     public ReferenceEditorViewModel(EditorSession s, Entity e, PropertyDef d, Action<Entity>? open = null) : base(s, e, d)
     {
         _open = open;
-        var kind = d.RefKind!.Value;
-        Options = [new RefOption(null, "— none —"),
-                   .. s.GetAll(kind).Select(x => new RefOption(x.Id, s.NameOf(kind, x.Id))).OrderBy(o => o.Name)];
         Load();
     }
 
-    public IReadOnlyList<RefOption> Options { get; }
+    [ObservableProperty] private IReadOnlyList<RefOption> _options = [NoneOption];
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanOpen), nameof(OpenTip))] [NotifyCanExecuteChangedFor(nameof(OpenCommand))]
     private RefOption? _selected;
@@ -209,10 +236,58 @@ public sealed partial class ReferenceEditorViewModel : PropertyEditorViewModel
     public bool ShowOpen => _open is not null;
     public string OpenTip => Selected?.Id is null ? "" : $"Open {Selected.Name}";
 
-    protected override void LoadValue(object? v) => Selected = Options.FirstOrDefault(o => o.Id == v as int?) ?? Options[0];
+    /// <summary>
+    /// Populates the full sorted list for this reference kind on demand (when the dropdown opens),
+    /// using a shared per-session cache so opening a club doesn't read 250k+ names upfront.
+    /// </summary>
+    public void EnsureOptions()
+    {
+        if (_optionsLoaded) return;
+        var currentId = Selected?.Id;
+        var full = Caches.GetValue(Session, static s => new RefOptionCache(s)).Get(Def.RefKind!.Value);
+        _swappingOptions = true;
+        try
+        {
+            Options = full;
+            Selected = currentId is null ? full[0] : full.FirstOrDefault(o => o.Id == currentId) ?? full[0];
+            _optionsLoaded = true;
+        }
+        finally { _swappingOptions = false; }
+    }
+
+    protected override void LoadValue(object? v)
+    {
+        var id = v as int?;
+        if (_optionsLoaded)
+        {
+            Selected = id is null ? Options[0] : Options.FirstOrDefault(o => o.Id == id) ?? Options[0];
+            return;
+        }
+        // Fast path: only resolve the single currently referenced record's name.
+        if (id is null)
+        {
+            _swappingOptions = true;
+            try
+            {
+                Options = [NoneOption];
+                Selected = NoneOption;
+            }
+            finally { _swappingOptions = false; }
+            return;
+        }
+        var current = new RefOption(id, Session.NameOf(Def.RefKind!.Value, id.Value));
+        _swappingOptions = true;
+        try
+        {
+            Options = [NoneOption, current];
+            Selected = current;
+        }
+        finally { _swappingOptions = false; }
+    }
+
     partial void OnSelectedChanged(RefOption? value)
     {
-        if (value is not null) Commit(value.Id);
+        if (!_swappingOptions && value is not null) Commit(value.Id);
     }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand(CanExecute = nameof(CanOpen))]

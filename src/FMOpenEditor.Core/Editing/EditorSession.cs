@@ -40,6 +40,17 @@ public sealed class EditorSession : IDisposable
     /// <summary>Raised after any value changes (staged, saved, undone or written by a watch).</summary>
     public event Action? ValuesChanged;
 
+    /// <summary>Raised with the specific (kind, key) fields that changed, or null when caches should clear entirely.</summary>
+    public event Action<IReadOnlyCollection<(EntityKind Kind, string Key)>?>? FieldsChanged;
+
+    /// <summary>Raised with the specific entities that changed, or null when every row should refresh.</summary>
+    public event Action<IReadOnlyCollection<Entity>?>? EntitiesChanged;
+
+    /// <summary>Raised when any display name may have changed (or after a full refresh).</summary>
+    public event Action? NamesChanged;
+
+    private static bool IsNameKey(string key) => key is "Name" or "FirstName" or "LastName" or "CommonName";
+
     public EditorSession(IGameDatabase database)
     {
         Database = database;
@@ -159,7 +170,12 @@ public sealed class EditorSession : IDisposable
             throw new NotSupportedException($"{def.Label} isn't supported for this game version yet.");
 
         var coerced = Values.Coerce(def, value);
-        if (key is "Name" or "FirstName" or "LastName" or "CommonName") { _names.Remove((entity.Kind, entity.Id)); _searchNames.Remove(entity); }
+        var isName = IsNameKey(key);
+        if (isName)
+        {
+            _names.Remove((entity.Kind, entity.Id));
+            _searchNames.Remove(entity);
+        }
 
         if (AutoSave)
         {
@@ -171,15 +187,28 @@ public sealed class EditorSession : IDisposable
         {
             var original = Changes.IsPending(entity, key) ? null : Database.Read(entity, key);
             Changes.Stage(entity, key, original, coerced);
+            if (isName) NamesChanged?.Invoke();
+            FieldsChanged?.Invoke([(entity.Kind, key)]);
+            EntitiesChanged?.Invoke([entity]);
         }
         Watcher.OnEdited(entity, key, coerced);
     }
 
     public IReadOnlyList<(PendingChange Change, Exception Error)> Save()
     {
+        var pending = Changes.Pending.ToList();
+        var keys = pending.Select(c => (c.Entity.Kind, c.Key)).Distinct().ToList();
+        var entities = pending.Select(c => c.Entity).Distinct().ToList();
+        var nameChanged = keys.Any(k => IsNameKey(k.Key));
         var failed = Changes.Commit(Database);
-        _names.Clear();
-        _searchNames.Clear();
+        if (nameChanged)
+        {
+            _names.Clear();
+            _searchNames.Clear();
+            NamesChanged?.Invoke();
+        }
+        FieldsChanged?.Invoke(keys);
+        EntitiesChanged?.Invoke(entities);
         return failed;
     }
 
@@ -189,15 +218,28 @@ public sealed class EditorSession : IDisposable
         _names.Clear();
         _ability.Reset();
         _searchNames.Clear();
+        NamesChanged?.Invoke();
+        FieldsChanged?.Invoke(null);
+        EntitiesChanged?.Invoke(null);
         return n;
     }
 
     public void Discard()
     {
+        var pending = Changes.Pending.ToList();
+        var keys = pending.Select(c => (c.Entity.Kind, c.Key)).Distinct().ToList();
+        var entities = pending.Select(c => c.Entity).Distinct().ToList();
+        var nameChanged = keys.Any(k => IsNameKey(k.Key));
         Changes.Discard();
-        _names.Clear();
+        if (nameChanged)
+        {
+            _names.Clear();
+            _searchNames.Clear();
+            NamesChanged?.Invoke();
+        }
         _ability.Reset();
-        _searchNames.Clear();
+        FieldsChanged?.Invoke(keys);
+        EntitiesChanged?.Invoke(entities);
     }
 
     public void Refresh()
@@ -206,10 +248,17 @@ public sealed class EditorSession : IDisposable
         _names.Clear();
         _ability.Reset();
         _searchNames.Clear();
+        NamesChanged?.Invoke();
         ValuesChanged?.Invoke();
+        FieldsChanged?.Invoke(null);
+        EntitiesChanged?.Invoke(null);
     }
 
-    internal void RaiseValuesChanged() => ValuesChanged?.Invoke();
+    internal void RaiseValuesChanged()
+    {
+        ValuesChanged?.Invoke();
+        EntitiesChanged?.Invoke(null);
+    }
 
     public void Dispose() => Database.Dispose();
 }

@@ -23,6 +23,7 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
     // Where each RTTI-found record's object starts: the record is the vtable slot of one base class,
     // and squad lists hold the start of the whole object.
     private readonly Dictionary<nint, int> _objectOffset = [];
+    private readonly string? _cacheKey;
     private List<RttiClass>? _rttiClasses;
     private HashSet<nint> _humanRecords = [];
 
@@ -39,13 +40,14 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
     public List<string> Warnings { get; } = [];
 
     public LiveDatabase(IMemoryAccess memory, GameDefinition definition, nint moduleBase, long moduleSize,
-        string displayName, IDisposable? owner = null)
+        string displayName, IDisposable? owner = null, string? cacheKey = null)
     {
         _memory = memory;
         _def = definition;
         _moduleBase = moduleBase;
         _moduleSize = moduleSize;
         _owner = owner;
+        _cacheKey = cacheKey;
         DisplayName = displayName;
         ResolveRoots();
         Refresh();
@@ -104,30 +106,83 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
         _objectOffset.Clear();
         var rttiRecords = ScanRttiCollections();
         var humans = new List<Entity>();
+        var totalEstimated = rttiRecords.Values.Sum(l => l.Count);
+        _byAddress.EnsureCapacity(totalEstimated);
         foreach (var kind in Enum.GetValues<EntityKind>())
         {
             var list = new List<Entity>();
             var ids = new Dictionary<int, Entity>();
             if (_def.Collections.TryGetValue(kind.ToString(), out var col))
             {
-                IEnumerable<nint>? records = null;
-                if (col.Layout == CollectionLayout.RttiInstances) records = rttiRecords.GetValueOrDefault(kind.ToString());
-                else if (_roots.TryGetValue(col.Root, out var root)) records = EnumerateRecords(root, col);
-                if (records is not null)
+                List<nint>? recordList = null;
+                if (col.Layout == CollectionLayout.RttiInstances) recordList = rttiRecords.GetValueOrDefault(kind.ToString());
+                else if (_roots.TryGetValue(col.Root, out var root)) recordList = EnumerateRecords(root, col).ToList();
+                if (recordList is not null && recordList.Count > 0)
                 try
                 {
                     var idField = FieldsFor(kind)?.GetValueOrDefault("Id");
-                    var index = 0;
-                    foreach (var addr in records)
+                    var filter = col.Filter is { IsMapped: true } flt ? flt : null;
+                    var hasId = idField is { IsMapped: true };
+                    var canBatch = (!hasId || IsSimpleScalar(idField!)) && (filter is null || IsSimpleScalar(filter));
+
+                    if (canBatch && recordList.Count >= 64)
                     {
-                        if (col.Filter is { IsMapped: true } filter && ReadRaw(addr, filter) != col.FilterValue) continue;
-                        var id = idField is { IsMapped: true } ? (int)ReadRaw(addr, idField) : index;
-                        index++;
-                        var e = new Entity(kind, id, addr);
-                        list.Add(e);
-                        ids.TryAdd(id, e);
-                        _byAddress.TryAdd(addr, e);
-                        if (_humanRecords.Contains(addr)) humans.Add(e);
+                        var count = recordList.Count;
+                        var kept = new bool[count];
+                        var rawIds = new int[count];
+                        var idF = hasId ? idField : null;
+                        var fltF = filter;
+                        var fltVal = col.FilterValue;
+
+                        const int sliceSize = 4096;
+                        var slices = (count + sliceSize - 1) / sliceSize;
+                        Parallel.For(0, slices, () => new WindowReader(_memory), (s, _, reader) =>
+                        {
+                            var from = s * sliceSize;
+                            var to = Math.Min(count, from + sliceSize);
+                            for (var i = from; i < to; i++)
+                            {
+                                var addr = recordList[i];
+                                if (fltF is not null && (long)reader.ReadNumber(addr + fltF.OffsetValue, fltF.Type) != fltVal)
+                                    continue;
+                                kept[i] = true;
+                                rawIds[i] = idF is not null ? (int)reader.ReadNumber(addr + idF.OffsetValue, idF.Type) : i;
+                            }
+                            return reader;
+                        }, _ => { });
+
+                        list.EnsureCapacity(count);
+                        ids.EnsureCapacity(count);
+                        var seq = 0;
+                        for (var i = 0; i < count; i++)
+                        {
+                            if (!kept[i]) continue;
+                            var addr = recordList[i];
+                            var id = hasId ? rawIds[i] : seq;
+                            seq++;
+                            var e = new Entity(kind, id, addr);
+                            list.Add(e);
+                            ids.TryAdd(id, e);
+                            _byAddress.TryAdd(addr, e);
+                            if (_humanRecords.Contains(addr)) humans.Add(e);
+                        }
+                    }
+                    else
+                    {
+                        list.EnsureCapacity(recordList.Count);
+                        ids.EnsureCapacity(recordList.Count);
+                        var index = 0;
+                        foreach (var addr in recordList)
+                        {
+                            if (filter is not null && ReadRaw(addr, filter) != col.FilterValue) continue;
+                            var id = hasId ? (int)ReadRaw(addr, idField!) : index;
+                            index++;
+                            var e = new Entity(kind, id, addr);
+                            list.Add(e);
+                            ids.TryAdd(id, e);
+                            _byAddress.TryAdd(addr, e);
+                            if (_humanRecords.Contains(addr)) humans.Add(e);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -155,7 +210,24 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
 
         try
         {
-            _rttiClasses ??= RttiScanner.FindClasses(_memory, _moduleBase, _moduleSize);
+            if (_rttiClasses is null)
+            {
+                var wantedNames = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var (_, col) in wanted)
+                    foreach (var src in col.Classes ?? [])
+                        if (!string.IsNullOrWhiteSpace(src.Class)) wantedNames.Add(src.Class);
+                if (_def.Selections is { Class.Length: > 0 } sel) wantedNames.Add(sel.Class);
+                if (_def.ContractPool is { Class.Length: > 0 } cp) wantedNames.Add(cp.Class);
+
+                if (_cacheKey is not null)
+                    _rttiClasses = RttiScanner.LoadValidatedCache(_memory, _moduleBase, _cacheKey, wantedNames);
+                if (_rttiClasses is null)
+                {
+                    _rttiClasses = RttiScanner.FindClasses(_memory, _moduleBase, _moduleSize, wantedNames);
+                    if (_cacheKey is not null && _rttiClasses.Count > 0)
+                        RttiScanner.SaveCache(_moduleBase, _cacheKey, _rttiClasses);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -583,15 +655,15 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
     private nint? FieldAddress(nint recordBase, FieldDef field)
     {
         var addr = recordBase;
-        if (field.Path is { } path)
+        if (field.PathOffsets is { } path)
         {
-            foreach (var hop in path)
+            for (var i = 0; i < path.Length; i++)
             {
-                addr = _memory.ReadPointer(addr + (nint)GameDefinition.ParseOffset(hop));
+                addr = _memory.ReadPointer(addr + path[i]);
                 if (addr == 0) return null;
             }
         }
-        return addr + (nint)GameDefinition.ParseOffset(field.Offset!);
+        return addr + field.OffsetValue;
     }
 
     private long ReadRaw(nint recordBase, FieldDef field) =>
@@ -623,8 +695,9 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
         switch (field.Type)
         {
             case FieldType.FmDate:
-                var day = _memory.ReadUInt16(addr) - _def.DateDayBase;
-                var year = _memory.ReadUInt16(addr + 2);
+                var packed = _memory.ReadUInt32(addr);
+                var day = (int)(packed & 0xFFFF) - _def.DateDayBase;
+                var year = (int)(packed >> 16);
                 if (year is < 1 or > 9999 || day < 0) return null;
                 if (_def.DateDayBase == 1 && year <= 1900) return null;
                 return new DateOnly(year, 1, 1).AddDays(Math.Min(day, 365));
@@ -663,6 +736,120 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
             ValueKind.Reference => shown < 0 ? null : (int)shown,
             _ => (int)Math.Round(shown),
         };
+    }
+
+    private static bool IsSimpleScalar(FieldDef field) =>
+        field.PathOffsets is null && field.ListEntry is null && field.Type is
+            FieldType.U8 or FieldType.I8 or FieldType.Bool or
+            FieldType.U16 or FieldType.I16 or
+            FieldType.U32 or FieldType.I32 or
+            FieldType.I64 or FieldType.F32 or FieldType.F64;
+
+    /// <summary>
+    /// Sliding 256 KB read window over process memory. Address-sorted scans (Id reads across 282k
+    /// records, CurrentAbility sorting across 70k players) drop from hundreds of thousands of
+    /// cross-Wine ReadProcessMemory calls to ~1,000 bulk reads.
+    /// </summary>
+    private sealed class WindowReader(IMemoryAccess memory)
+    {
+        private const int WindowSize = 256 * 1024;
+        private const int PageSize = 4096;
+        private readonly byte[] _buf = new byte[WindowSize];
+        private nint _start;
+        private int _len;
+
+        private ReadOnlySpan<byte> Slice(nint addr, int size)
+        {
+            if (_len > 0 && addr >= _start && addr + size <= _start + _len)
+                return _buf.AsSpan((int)(addr - _start), size);
+
+            // Try filling a 256 KB page-aligned window starting at addr's page.
+            var pageStart = (nint)((long)addr & ~(PageSize - 1));
+            var offsetInPage = (int)(addr - pageStart);
+            if (offsetInPage + size <= WindowSize && memory.Read(pageStart, _buf))
+            {
+                _start = pageStart;
+                _len = WindowSize;
+                return _buf.AsSpan(offsetInPage, size);
+            }
+
+            // Near a region boundary: try a single 4 KB page, else fall back to direct read.
+            if (offsetInPage + size <= PageSize && memory.Read(pageStart, _buf.AsSpan(0, PageSize)))
+            {
+                _start = pageStart;
+                _len = PageSize;
+                return _buf.AsSpan(offsetInPage, size);
+            }
+
+            var direct = _buf.AsSpan(0, size);
+            _len = 0;
+            if (!memory.Read(addr, direct)) throw new MemoryAccessException(addr, size);
+            return direct;
+        }
+
+        public double ReadNumber(nint addr, FieldType type) => type switch
+        {
+            FieldType.U8 or FieldType.Bool => Slice(addr, 1)[0],
+            FieldType.I8 => (sbyte)Slice(addr, 1)[0],
+            FieldType.U16 => BinaryPrimitives.ReadUInt16LittleEndian(Slice(addr, 2)),
+            FieldType.I16 => BinaryPrimitives.ReadInt16LittleEndian(Slice(addr, 2)),
+            FieldType.I32 => BinaryPrimitives.ReadInt32LittleEndian(Slice(addr, 4)),
+            FieldType.U32 => BinaryPrimitives.ReadUInt32LittleEndian(Slice(addr, 4)),
+            FieldType.I64 => BinaryPrimitives.ReadInt64LittleEndian(Slice(addr, 8)),
+            FieldType.F32 => BinaryPrimitives.ReadSingleLittleEndian(Slice(addr, 4)),
+            FieldType.F64 => BinaryPrimitives.ReadDoubleLittleEndian(Slice(addr, 8)),
+            _ => throw new NotSupportedException($"{type} is not numeric."),
+        };
+    }
+
+    public IReadOnlyList<object?> ReadMany(IReadOnlyList<Entity> entities, string key)
+    {
+        var count = entities.Count;
+        var result = new object?[count];
+        if (count == 0) return result;
+        var kind = entities[0].Kind;
+        var field = Field(kind, key);
+        if (field is null) return result;
+        var valueKind = PropertyCatalog.Get(kind, key).Kind;
+
+        if (count >= 64 && IsSimpleScalar(field) && string.IsNullOrWhiteSpace(field.Mask) && field.Values is not { Count: > 0 })
+        {
+            var offset = field.OffsetValue;
+            var type = field.Type;
+            var scale = field.Scale;
+            const int sliceSize = 4096;
+            var slices = (count + sliceSize - 1) / sliceSize;
+            Parallel.For(0, slices, () => new WindowReader(_memory), (s, _, reader) =>
+            {
+                var from = s * sliceSize;
+                var to = Math.Min(count, from + sliceSize);
+                for (var i = from; i < to; i++)
+                {
+                    try
+                    {
+                        var shown = reader.ReadNumber(entities[i].Address + offset, type) / scale;
+                        result[i] = valueKind switch
+                        {
+                            ValueKind.Boolean => shown != 0,
+                            ValueKind.Money => (long)Math.Round(shown),
+                            ValueKind.Decimal => shown,
+                            ValueKind.Reference => shown < 0 ? null : (int)shown,
+                            _ => (int)Math.Round(shown),
+                        };
+                    }
+                    catch (Exception) { result[i] = null; }
+                }
+                return reader;
+            }, _ => { });
+            return result;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            try { result[i] = ReadField(entities[i].Address, field, valueKind); }
+            catch (Exception) { result[i] = null; }
+        }
+        return result;
     }
 
     private double ReadNumber(nint addr, FieldType type) => type switch

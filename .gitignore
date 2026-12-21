@@ -10,3 +10,8 @@ artifacts/
 
 # Demo-save captures from the UI tests (SCREENSHOTS=1); the README uses live ones
 docs/screenshots/demo/
+
+# Local Python caches from FM27 research scripts
+tools/fm27_nationality/cache/
+__pycache__/
+*.pyc

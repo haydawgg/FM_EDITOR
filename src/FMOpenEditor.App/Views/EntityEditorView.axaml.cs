@@ -29,4 +29,10 @@ public partial class EntityEditorView : UserControl
         var content = Tabs.GetVisualDescendants().OfType<ContentPresenter>().FirstOrDefault(p => p.Name == "PART_SelectedContentHost");
         if (content is not null) Motion.Enter(content, offsetY: 10, milliseconds: 240);
     }
+
+    private void OnReferenceDropDownOpened(object? sender, EventArgs e)
+    {
+        if (sender is ComboBox { DataContext: ReferenceEditorViewModel vm })
+            vm.EnsureOptions();
+    }
 }
