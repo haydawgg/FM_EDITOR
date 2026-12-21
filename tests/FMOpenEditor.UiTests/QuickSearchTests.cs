@@ -164,4 +164,61 @@ public class QuickSearchTests
 
         Assert.Equal(expected, fast.ToHashSet());
     }
+
+    [AvaloniaFact]
+    public void Men_only_toggle_filters_players_combines_with_chips_and_resets()
+    {
+        using var session = new EditorSession(new DemoDatabase());
+        var emptyDir = Path.Combine(Path.GetTempPath(), $"fm-presets-test-{Guid.NewGuid():N}");
+        var presets = new PresetLibrary(emptyDir, emptyDir);
+
+        var all = session.GetAll(EntityKind.Player);
+        // Mark two high-PA young players as female so Men only must exclude them.
+        var markedFemale = all.Take(2).ToList();
+        foreach (var p in markedFemale)
+        {
+            session.Set(p, "IsFemale", true);
+            session.Set(p, "PotentialAbility", 190);
+            session.Set(p, "DateOfBirth", session.GameDate.AddYears(-19));
+        }
+
+        var players = new BrowserViewModel(session, EntityKind.Player, presets, _ => { }, (_, _) => { });
+        var staff = new BrowserViewModel(session, EntityKind.Staff, presets, _ => { }, (_, _) => { });
+
+        Assert.True(players.CanFilterMenOnly);
+        Assert.False(staff.CanFilterMenOnly);
+        Assert.Equal(all.Count, players.Rows.Count);
+
+        players.MenOnly = true;
+        Assert.True(players.HasQuickFilters);
+        Assert.Equal(all.Count - 2, players.Rows.Count);
+        Assert.All(markedFemale, f => Assert.DoesNotContain(players.Rows, r => r.Entity == f));
+
+        // Combines with range chips without resetting MenOnly.
+        var wonderkid = players.QuickSearchChips.Single(c => c.Label == "Wonderkid");
+        players.ApplyQuickChipCommand.Execute(wonderkid);
+        Assert.True(players.MenOnly);
+        Assert.All(markedFemale, f => Assert.DoesNotContain(players.Rows, r => r.Entity == f));
+        Assert.All(players.Rows, r =>
+        {
+            Assert.True(int.Parse(r["Age"]) <= 21);
+            Assert.True(int.Parse(r["PotentialAbility"]) >= 150);
+        });
+
+        // Reset clears MenOnly too.
+        players.ResetQuickFiltersCommand.Execute(null);
+        Assert.False(players.MenOnly);
+        Assert.False(players.HasQuickFilters);
+        Assert.Equal(all.Count, players.Rows.Count);
+
+        // ClearFilters clears MenOnly too.
+        players.MenOnly = true;
+        Assert.Equal(all.Count - 2, players.Rows.Count);
+        players.ClearFiltersCommand.Execute(null);
+        Assert.False(players.MenOnly);
+        Assert.Equal(all.Count, players.Rows.Count);
+
+        players.Detach();
+        staff.Detach();
+    }
 }

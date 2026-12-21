@@ -124,15 +124,18 @@ public sealed partial class BrowserViewModel : ObservableObject
     public IReadOnlyList<QuickSearchChipViewModel> QuickSearchChips { get; }
     public bool IsPeople => Kind is EntityKind.Player or EntityKind.Staff;
     public bool IsPlayers => Kind == EntityKind.Player;
+    public bool CanFilterMenOnly => Kind == EntityKind.Player && _session.IsSupported(Kind, "IsFemale");
 
     [ObservableProperty] private string? _searchText;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasQuickFilters))] private bool _menOnly;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasQuickFilters))] private decimal? _ageMin;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasQuickFilters))] private decimal? _ageMax;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasQuickFilters))] private decimal? _caMin;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasQuickFilters))] private decimal? _caMax;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasQuickFilters))] private decimal? _paMin;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasQuickFilters))] private decimal? _paMax;
-    public bool HasQuickFilters => AgeMin is not null || AgeMax is not null
+    public bool HasQuickFilters => MenOnly
+                                   || AgeMin is not null || AgeMax is not null
                                    || CaMin is not null || CaMax is not null
                                    || PaMin is not null || PaMax is not null;
     [ObservableProperty] private string _summary = "";
@@ -323,6 +326,12 @@ public sealed partial class BrowserViewModel : ObservableObject
         Search();
     }
 
+    partial void OnMenOnlyChanged(bool value)
+    {
+        if (_suppressQuickSearch) return;
+        Search();
+    }
+
     partial void OnAgeMinChanged(decimal? value) => OnQuickRangeChanged();
     partial void OnAgeMaxChanged(decimal? value) => OnQuickRangeChanged();
     partial void OnCaMinChanged(decimal? value) => OnQuickRangeChanged();
@@ -396,6 +405,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         _suppressQuickSearch = true;
         try
         {
+            MenOnly = false;
             AgeMin = AgeMax = CaMin = CaMax = PaMin = PaMax = null;
         }
         finally { _suppressQuickSearch = false; }
@@ -416,6 +426,8 @@ public sealed partial class BrowserViewModel : ObservableObject
             _status(ex.Message);
             return;
         }
+        if (MenOnly && CanFilterMenOnly)
+            filters.Add(new Filter("IsFemale", FilterOp.Equals, false));
         if (IsPeople)
         {
             AddRangeFilter(filters, "Age", AgeMin, AgeMax);
@@ -527,6 +539,7 @@ public sealed partial class BrowserViewModel : ObservableObject
         try
         {
             SearchText = null;
+            MenOnly = false;
             AgeMin = AgeMax = CaMin = CaMax = PaMin = PaMax = null;
         }
         finally { _suppressQuickSearch = false; }

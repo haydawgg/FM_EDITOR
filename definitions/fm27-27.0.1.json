@@ -1798,7 +1798,7 @@
         "type": "bool",
         "scale": 1,
         "maxLength": 64,
-        "verified": false,
+        "verified": true,
         "mask": "0x10"
       },
       "InternationalGoals": {

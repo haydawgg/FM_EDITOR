@@ -115,6 +115,9 @@
             <c:Icon Kind="search" Size="14" TextElement.Foreground="{DynamicResource AccentBrush}" />
             <TextBlock Text="QUICK SEARCH" Classes="eyebrow" VerticalAlignment="Center" />
           </StackPanel>
+          <ToggleButton x:Name="MenOnlyButton" Classes="chip" Content="Men only"
+                        IsChecked="{Binding MenOnly}" IsVisible="{Binding CanFilterMenOnly}"
+                        ToolTip.Tip="Hide women's players (combines with quick search chips and filters)" />
           <ItemsControl ItemsSource="{Binding QuickSearchChips}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>

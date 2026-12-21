@@ -52,12 +52,12 @@ public static class SearchEngine
         var sortKey = query.SortKey is { } k && session.IsSupported(query.Kind, k) ? k : null;
         var sourceList = query.Source as IReadOnlyList<Entity> ?? (query.Source ?? session.GetAll(query.Kind)).ToList();
 
-        // Fast batch pre-filtering for Age/CA/PA on large live databases (~15 ms vs 200k+ sequential syscalls).
+        // Fast batch pre-filtering for Age/CA/PA/IsFemale on large live databases (~15 ms vs 200k+ sequential syscalls).
         IReadOnlyList<Entity> candidates = sourceList;
         var remainingFilters = filters;
         if (sourceList.Count >= 256 && filters.Count > 0)
         {
-            var fastFilters = filters.Where(f => f.Filter.Property is "Age" or "CurrentAbility" or "PotentialAbility").ToList();
+            var fastFilters = filters.Where(f => f.Filter.Property is "Age" or "CurrentAbility" or "PotentialAbility" or "IsFemale").ToList();
             if (fastFilters.Count > 0)
             {
                 var readCache = new Dictionary<string, IReadOnlyList<object?>>();
@@ -98,7 +98,7 @@ public static class SearchEngine
                     if (ok) kept.Add(e);
                 }
                 candidates = kept;
-                remainingFilters = filters.Where(f => f.Filter.Property is not ("Age" or "CurrentAbility" or "PotentialAbility")).ToList();
+                remainingFilters = filters.Where(f => f.Filter.Property is not ("Age" or "CurrentAbility" or "PotentialAbility" or "IsFemale")).ToList();
             }
         }
 
