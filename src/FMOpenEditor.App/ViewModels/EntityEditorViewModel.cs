@@ -73,7 +73,10 @@ public sealed partial class EntityEditorViewModel : ObservableObject
             : RelationSpec.For(entity.Kind)
                 .Where(r => session.IsSupported(r.Kind, r.Key))
                 .Select(r => (EditorTabViewModel)new RelatedListViewModel(session, relations, r, entity.Id, open));
-        Tabs = [.. (entity.Kind == EntityKind.Player ? PlayerTabs(session, entity) : Groups), .. related];
+        var extraTabs = new List<EditorTabViewModel>();
+        if (entity.Kind is EntityKind.Player or EntityKind.Staff && session.Database is FMOpenEditor.Core.Data.LiveDatabase liveDb)
+            extraTabs.Add(new PersonRelationsTabViewModel(session, liveDb, entity, open, status));
+        Tabs = [.. (entity.Kind == EntityKind.Player ? PlayerTabs(session, entity) : Groups), .. extraTabs, .. related];
         SelectedGroup = Tabs.FirstOrDefault();
         RefreshHeader();
     }
@@ -172,6 +175,11 @@ public sealed partial class EntityEditorViewModel : ObservableObject
     {
         foreach (var g in Groups)
             foreach (var e in g.Editors) e.Load();
+        foreach (var tab in Tabs)
+        {
+            if (tab is AttributesTabViewModel attr) attr.RefreshRatings();
+            else if (tab is PersonRelationsTabViewModel rel) rel.Refresh();
+        }
         RefreshHeader();
     }
 

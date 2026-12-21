@@ -19,6 +19,8 @@
   <Window.DataTemplates>
     <DataTemplate DataType="vm:MainWindowViewModel"><views:HomeView /></DataTemplate>
     <DataTemplate DataType="vm:BrowserViewModel"><views:BrowserView /></DataTemplate>
+    <DataTemplate DataType="vm:YouthIntakeViewModel"><views:YouthIntakeView /></DataTemplate>
+    <DataTemplate DataType="vm:SnapshotTrackerViewModel"><views:SnapshotTrackerView /></DataTemplate>
     <DataTemplate DataType="vm:WatchListViewModel"><views:WatchListView /></DataTemplate>
     <DataTemplate DataType="vm:ResearchViewModel"><views:ResearchView /></DataTemplate>
   </Window.DataTemplates>
@@ -164,11 +166,14 @@
                 <TextBlock Text="Discard" />
               </StackPanel>
             </Button>
-            <Button Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}">
+            <Button Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" ToolTip.Tip="{Binding UndoTip}">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <c:Icon Kind="undo" Size="15" />
                 <TextBlock Text="Undo last save" />
               </StackPanel>
+            </Button>
+            <Button Command="{Binding UndoAllCommand}" IsVisible="{Binding CanUndo}" ToolTip.Tip="Revert every saved batch in this session">
+              <TextBlock Text="Undo all" />
             </Button>
             <Button Classes="accent" Command="{Binding SaveCommand}" IsEnabled="{Binding HasPending}" HotKey="Ctrl+S">
               <StackPanel Orientation="Horizontal" Spacing="7">

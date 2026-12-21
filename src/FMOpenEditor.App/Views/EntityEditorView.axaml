@@ -203,18 +203,39 @@
       </ScrollViewer>
     </DataTemplate>
 
-    <!-- …or the player's attributes, editable, with a role's key ones green and preferable ones blue, like the game. -->
+    <!-- …or the player's attributes, editable, with role suitability scores, clickable best roles, and Project at PA. -->
     <DataTemplate DataType="vm:AttributesTabViewModel">
       <DockPanel Margin="8,8,12,8">
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,10" IsVisible="{Binding HasRoles}">
-          <Grid ColumnDefinitions="140,*" ColumnSpacing="8">
+          <Grid ColumnDefinitions="130,*,Auto" ColumnSpacing="8">
             <ComboBox ItemsSource="{Binding Positions}" SelectedItem="{Binding SelectedPosition}" HorizontalAlignment="Stretch" MaxDropDownHeight="480" />
             <ComboBox Grid.Column="1" ItemsSource="{Binding PositionRoles}" SelectedItem="{Binding SelectedRole}" HorizontalAlignment="Stretch" />
+            <Border Grid.Column="2" Classes="pill" Padding="10,4" VerticalAlignment="Center">
+              <TextBlock Text="{Binding SelectedRoleScore}" Classes="num" FontWeight="Bold" FontSize="12.5" />
+            </Border>
           </Grid>
-          <StackPanel Orientation="Horizontal" Spacing="14">
-            <StackPanel Orientation="Horizontal" Spacing="6"><Border Classes="rolekey" Width="4" Height="14" /><TextBlock Classes="muted" FontSize="12" Text="Key" /></StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="6"><Border Classes="rolepref" Width="4" Height="14" /><TextBlock Classes="muted" FontSize="12" Text="Preferable" /></StackPanel>
-          </StackPanel>
+          <ItemsControl ItemsSource="{Binding BestRoles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="4" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BestRoleBadge">
+                <Button Classes="preset" Padding="8,3" FontSize="11.5"
+                        Command="{Binding $parent[ItemsControl].((vm:AttributesTabViewModel)DataContext).SelectBestRoleCommand}"
+                        CommandParameter="{Binding}" Content="{Binding Label}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="6"><Border Classes="rolekey" Width="4" Height="14" /><TextBlock Classes="muted" FontSize="12" Text="Key" /></StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6"><Border Classes="rolepref" Width="4" Height="14" /><TextBlock Classes="muted" FontSize="12" Text="Preferable" /></StackPanel>
+              <TextBlock Classes="muted" FontSize="11.5" VerticalAlignment="Center" Text="{Binding ProjectionSummary}"
+                         IsVisible="{Binding ProjectAtPa}" />
+            </StackPanel>
+            <CheckBox Grid.Column="1" Content="Project at PA" IsChecked="{Binding ProjectAtPa}" IsVisible="{Binding CanProjectAtPa}"
+                      ToolTip.Tip="Preview projected attributes at full potential without modifying the save" />
+          </Grid>
         </StackPanel>
         <ScrollViewer>
           <ItemsControl ItemsSource="{Binding Columns}">
@@ -230,7 +251,12 @@
                       <DataTemplate DataType="vm:RoleAttributeRow">
                         <Border Classes="rolerow" Classes.rolekey="{Binding IsKey}" Classes.rolepref="{Binding IsPreferred}"
                                 Classes.roleskip="{Binding IsUnnecessary}">
-                          <ContentControl Content="{Binding Editor}" />
+                          <Grid ColumnDefinitions="*,Auto">
+                            <ContentControl Content="{Binding Editor}" />
+                            <TextBlock Grid.Column="1" Text="{Binding ProjectedText}" IsVisible="{Binding HasProjection}"
+                                       Classes="num" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"
+                                       VerticalAlignment="Center" Margin="4,0,2,0" />
+                          </Grid>
                         </Border>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -239,6 +265,61 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </DataTemplate>
+
+    <!-- …or the person's full live relations (person+0x78) and spoken languages (person+0xF0). -->
+    <DataTemplate DataType="vm:PersonRelationsTabViewModel">
+      <DockPanel Margin="8,8,12,8">
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
+          <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" />
+          <Grid ColumnDefinitions="190,*,Auto" ColumnSpacing="6">
+            <ComboBox ItemsSource="{Binding KindOptions}" SelectedItem="{Binding SelectedKind}" HorizontalAlignment="Stretch" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding TargetOptions}" SelectedItem="{Binding SelectedTarget}"
+                      DropDownOpened="OnRelationTargetDropDownOpened" IsTextSearchEnabled="True" HorizontalAlignment="Stretch" />
+            <Button Grid.Column="2" Classes="accent" Command="{Binding AddRelationCommand}" Content="Add" />
+          </Grid>
+          <TextBlock Text="{Binding Message}" FontSize="12" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+        <ScrollViewer>
+          <StackPanel Spacing="12">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Relations" Classes="muted" FontSize="12" FontWeight="SemiBold" />
+              <TextBlock Text="No editable relations yet." Classes="muted" FontSize="12" IsVisible="{Binding HasNoRelations}" />
+              <ItemsControl ItemsSource="{Binding Relations}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PersonRelationRow">
+                    <Grid ColumnDefinitions="155,*,Auto,Auto" Margin="0,2">
+                      <TextBlock Text="{Binding KindLabel}" Classes="muted" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Text="{Binding TargetName}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <Button Grid.Column="2" Classes="icon ghost" Command="{Binding OpenCommand}" IsVisible="{Binding CanOpen}" ToolTip.Tip="Open">
+                        <c:Icon Kind="open" Size="14" />
+                      </Button>
+                      <Button Grid.Column="3" Classes="icon ghost" Command="{Binding RemoveCommand}" ToolTip.Tip="Remove">
+                        <c:Icon Kind="close" Size="14" />
+                      </Button>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <StackPanel Spacing="4" IsVisible="{Binding HasLanguages}">
+              <TextBlock Text="Languages (1–10 fluency)" Classes="muted" FontSize="12" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding Languages}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PersonLanguageRow">
+                    <Grid ColumnDefinitions="*,110" Margin="0,2">
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontWeight="Medium" />
+                      <NumericUpDown Grid.Column="1" Value="{Binding Proficiency}" Minimum="1" Maximum="10" Increment="1" FormatString="0" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
         </ScrollViewer>
       </DockPanel>
     </DataTemplate>

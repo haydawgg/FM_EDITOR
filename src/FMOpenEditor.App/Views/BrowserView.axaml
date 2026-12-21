@@ -53,6 +53,23 @@
             <Button Command="{Binding CompareCommand}" ToolTip.Tip="Compare: select two rows, then compare them side by side">
               <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="compare" Size="15" /><TextBlock Classes="label" Text="Compare" /></StackPanel>
             </Button>
+            <Button ToolTip.Tip="Export CSV/JSON or save to a custom shortlist">
+              <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="save" Size="15" /><TextBlock Classes="label" Text="Export" /><c:Icon Kind="chevron" Size="12" /></StackPanel>
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedRight">
+                  <StackPanel Spacing="6" Width="210">
+                    <Button Classes="ghost" HorizontalAlignment="Stretch" Content="Export CSV" Command="{Binding ExportCsvCommand}" />
+                    <Button Classes="ghost" HorizontalAlignment="Stretch" Content="Export JSON" Command="{Binding ExportJsonCommand}" />
+                    <Separator IsVisible="{Binding IsPlayers}" />
+                    <StackPanel Spacing="4" IsVisible="{Binding IsPlayers}">
+                      <TextBlock Classes="muted" FontSize="11.5" Text="Save to shortlist" />
+                      <TextBox Text="{Binding ShortlistName}" Watermark="Shortlist name" />
+                      <Button Classes="accent" HorizontalAlignment="Stretch" Content="Add selected / all" Command="{Binding AddToShortlistCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
           </StackPanel>
           <TextBox Grid.Row="1" Grid.ColumnSpan="2" Classes="search" Watermark="Search by name…" Text="{Binding SearchText, Delay=300}" Margin="0,12,0,0">
             <TextBox.InnerLeftContent>
@@ -142,19 +159,27 @@
 
         <!-- Mass edit -->
         <Border x:Name="MassPanel" DockPanel.Dock="Top" Classes="inset" Margin="0,0,0,10" IsVisible="{Binding ShowMassEdit}">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Text="For the selected rows:" VerticalAlignment="Center" FontWeight="Medium" />
-            <ComboBox ItemsSource="{Binding EditableProperties}" SelectedItem="{Binding MassProperty}" Width="230">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="model:PropertyDef">
-                  <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding Label}" /><TextBlock Text="{Binding Category}" Foreground="{DynamicResource MutedBrush}" /></StackPanel>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <ComboBox ItemsSource="{Binding MassOps}" SelectedItem="{Binding MassOp}" Width="160" />
-            <TextBox Text="{Binding MassValue}" Width="140" Watermark="value" />
-            <Button Classes="accent" Command="{Binding ApplyMassEditCommand}"
-                    Content="{Binding SelectedCount, StringFormat='Apply to {0}'}" />
+          <StackPanel Spacing="6">
+            <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+              <TextBlock Text="For the selected rows:" VerticalAlignment="Center" FontWeight="Medium" />
+              <ComboBox ItemsSource="{Binding EditableProperties}" SelectedItem="{Binding MassProperty}" Width="220">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="model:PropertyDef">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding Label}" /><TextBlock Text="{Binding Category}" Foreground="{DynamicResource MutedBrush}" /></StackPanel>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox ItemsSource="{Binding MassOps}" SelectedItem="{Binding MassOp}" Width="150" />
+              <TextBox Text="{Binding MassValue}" Width="120" Watermark="value" />
+              <Button Classes="accent" Command="{Binding ApplyMassEditCommand}"
+                      Content="{Binding SelectedCount, StringFormat='Apply to {0}'}" />
+            </WrapPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBox Text="{Binding CustomPresetName}" Width="220" Watermark="Custom preset name…" />
+              <Button Command="{Binding SaveMassEditAsPresetCommand}" ToolTip.Tip="Save this mass-edit action as a reusable preset">
+                <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="star" Size="14" /><TextBlock Text="Save as preset" /></StackPanel>
+              </Button>
+            </StackPanel>
           </StackPanel>
         </Border>
 

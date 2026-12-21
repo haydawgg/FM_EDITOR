@@ -52,7 +52,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private object? _currentPage;
     [ObservableProperty] private string _status = "Ready.";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasPending))] private int _pendingCount;
-    [ObservableProperty] private bool _canUndo;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UndoTip))] private bool _canUndo;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UndoTip))] private int _undoCount;
+    public string UndoTip => UndoCount > 1 ? $"Undo last save ({UndoCount} batches saved)" : "Undo last save";
     [ObservableProperty] private bool _autoSave;
     [ObservableProperty] private string? _connectMessage;
     [ObservableProperty] private IReadOnlyList<string> _connectDetails = [];
@@ -346,24 +348,61 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 Nav.Add(new NavItem(PropertyCatalog.Plural(k), KindIcon(k), () => NewBrowser(k), first ? section : null));
                 first = false;
             }
-            // Starred players sit with the people: by game id, read each time the page opens so new stars show up.
+            // Starred players & Youth Intake sit with the people.
             if (section == "PEOPLE")
+            {
                 Nav.Add(new NavItem("Favorites", "star", () => NewBrowser(EntityKind.Player,
                     () => AppServices.Settings.FavoritePlayers.Select(id => db.Find(EntityKind.Player, id)).OfType<Entity>().ToList(), "Favorites"),
                     RefreshOnOpen: true));
+                Nav.Add(new NavItem("Youth Intake", "sparkle",
+                    () => new YouthIntakeViewModel(session, Navigate, s => Status = s)));
+                foreach (var slName in AppServices.Settings.Shortlists.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+                {
+                    var key = slName;
+                    Nav.Add(new NavItem(key, "folder", () => NewBrowser(EntityKind.Player,
+                        () => AppServices.Settings.Shortlists.TryGetValue(key, out var ids)
+                            ? ids.Select(id => db.Find(EntityKind.Player, id)).OfType<Entity>().ToList()
+                            : [], key),
+                        RefreshOnOpen: true));
+                }
+            }
         }
+        Func<IReadOnlyList<Entity>> mySquad = myClubs.Count > 0
+            ? () => relations.Find(EntityKind.Player, "Contract.Club", myClubs[0].Id).ToList()
+            : () => [];
         Nav.Add(new NavItem("Watch list", "snow", () => new WatchListViewModel(session), "TOOLS"));
+        Nav.Add(new NavItem("Tracker", "up", () => new SnapshotTrackerViewModel(session, mySquad, Navigate, s => Status = s)));
         Nav.Add(new NavItem("Research", "flask", () => new ResearchViewModel(_liveMemory, _liveModuleInfo, _liveModuleBase, _liveModuleSize)));
         SelectedNav = Nav[0];
         UpdatePending();
         Status = $"Opened {db.DisplayName}: {db.GetAll(EntityKind.Player).Count:N0} players, {db.GetAll(EntityKind.Club).Count:N0} clubs.";
     }
 
+    private void SyncShortlistNavItems()
+    {
+        if (Session is not { Database: { } db }) return;
+        var insertAt = Nav.ToList().FindIndex(n => n.Title == "Youth Intake");
+        if (insertAt < 0) return;
+        insertAt++;
+        var existingTitles = Nav.Select(n => n.Title).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var slName in AppServices.Settings.Shortlists.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+        {
+            if (existingTitles.Contains(slName)) continue;
+            var key = slName;
+            Nav.Insert(insertAt++, new NavItem(key, "folder", () => NewBrowser(EntityKind.Player,
+                () => AppServices.Settings.Shortlists.TryGetValue(key, out var ids)
+                    ? ids.Select(id => db.Find(EntityKind.Player, id)).OfType<Entity>().ToList()
+                    : [], key),
+                RefreshOnOpen: true));
+        }
+    }
+
     private BrowserViewModel NewBrowser(EntityKind kind, Func<IReadOnlyList<Entity>>? source = null, string? title = null)
     {
         var browser = new BrowserViewModel(Session!, kind, Presets, s => Status = s,
             (a, b) => CompareRequested?.Invoke(new CompareViewModel(Session!, a, b)), Navigate, _relations,
-            p => TransferRequested?.Invoke(new TransferViewModel(Session!, p, s => Status = s)), source, title);
+            p => TransferRequested?.Invoke(new TransferViewModel(Session!, p, s => Status = s)), source, title,
+            SyncShortlistNavItems);
         // Opening a row is a step in the history too, so Back returns to the previous player.
         browser.PropertyChanged += (_, e) =>
         {
@@ -476,6 +515,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         PendingCount = Session?.Changes.Count ?? 0;
         CanUndo = Session?.Changes.CanUndo ?? false;
+        UndoCount = Session?.Changes.UndoCount ?? 0;
     }
 
     [RelayCommand]
@@ -504,6 +544,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             var n = Session.UndoLastSave();
             Status = n > 0 ? $"Undid the last save ({n} value(s) restored)." : "Nothing to undo.";
+        }
+        catch (Exception ex) when (ex is UndoRefusedException or StaleDataException)
+        {
+            Status = ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void UndoAll()
+    {
+        if (Session is null) return;
+        try
+        {
+            var n = Session.UndoAll();
+            Status = n > 0 ? $"Undid all saves ({n} value(s) restored)." : "Nothing to undo.";
         }
         catch (Exception ex) when (ex is UndoRefusedException or StaleDataException)
         {

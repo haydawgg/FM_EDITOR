@@ -1033,11 +1033,14 @@
         "verified": false
       },
       "IsRetiredFromInternational": {
-        "offset": null,
-        "type": "bool",
+        "path": [
+          "-0x168"
+        ],
+        "offset": "0x34",
+        "type": "u8",
         "scale": 1,
         "maxLength": 64,
-        "verified": false
+        "verified": true
       },
       "Contract.Club": {
         "offset": "0x30",

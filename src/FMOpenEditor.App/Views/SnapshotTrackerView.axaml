@@ -1,0 +1,70 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:FMOpenEditor.App.ViewModels"
+             xmlns:ed="using:FMOpenEditor.Core.Editing"
+             xmlns:c="using:FMOpenEditor.App.Controls"
+             x:Class="FMOpenEditor.App.Views.SnapshotTrackerView"
+             x:DataType="vm:SnapshotTrackerViewModel">
+
+  <Border Classes="glass" Padding="18,16,18,12">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Classes="h1" Text="Season Tracker" />
+          <TextBlock Classes="muted" Text="{Binding Summary}" FontSize="12.5" />
+        </StackPanel>
+        <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+          <TextBox Text="{Binding NewSnapshotName}" Watermark="Snapshot name…" Width="220" />
+          <Button Classes="accent" Command="{Binding SnapshotSquadCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="save" Size="14" /><TextBlock Text="Snapshot squad" /></StackPanel>
+          </Button>
+          <Button Command="{Binding SnapshotFavoritesCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="star" Size="14" /><TextBlock Text="Snapshot favorites" /></StackPanel>
+          </Button>
+          <ComboBox ItemsSource="{Binding Snapshots}" SelectedItem="{Binding SelectedSnapshot}" Width="220">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="ed:PlayerSnapshot">
+                <TextBlock Text="{Binding Name}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Command="{Binding RefreshDiffCommand}" ToolTip.Tip="Refresh diff against live game">
+            <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="refresh" Size="14" /><TextBlock Text="Refresh" /></StackPanel>
+          </Button>
+          <Button Classes="ghost" Command="{Binding DeleteSnapshotCommand}" ToolTip.Tip="Delete selected snapshot">
+            <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="close" Size="14" /><TextBlock Text="Delete" /></StackPanel>
+          </Button>
+        </WrapPanel>
+      </StackPanel>
+
+      <Panel>
+        <DataGrid ItemsSource="{Binding Diffs}" IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                  CanUserResizeColumns="True" CanUserSortColumns="True">
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Header="Player" Width="190">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="ed:PlayerDiffRow">
+                  <Button Classes="ghost" Padding="6,2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                          Command="{Binding $parent[DataGrid].((vm:SnapshotTrackerViewModel)DataContext).OpenPlayerCommand}"
+                          CommandParameter="{Binding}" Content="{Binding Name}" FontWeight="SemiBold" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Age" Binding="{Binding Age}" Width="52" />
+            <DataGridTextColumn Header="CA" Binding="{Binding CaAfter}" Width="52" />
+            <DataGridTextColumn Header="Δ CA" Binding="{Binding CaDeltaText}" Width="60" />
+            <DataGridTextColumn Header="PA" Binding="{Binding PaAfter}" Width="52" />
+            <DataGridTextColumn Header="Δ PA" Binding="{Binding PaDeltaText}" Width="60" />
+            <DataGridTextColumn Header="Δ Attrs" Binding="{Binding TotalAttrDeltaText}" Width="68" />
+            <DataGridTextColumn Header="Top changes" Binding="{Binding ChangesSummary}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+          <TextBlock Classes="h2" Text="No snapshots yet" HorizontalAlignment="Center" />
+          <TextBlock Classes="muted" Text="Click Snapshot squad or Snapshot favorites to save your baseline." HorizontalAlignment="Center" />
+        </StackPanel>
+      </Panel>
+    </DockPanel>
+  </Border>
+</UserControl>

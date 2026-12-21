@@ -34,6 +34,9 @@ public sealed class AppSettings
     /// <summary>Game ids of the players starred as favourites, kept between runs.</summary>
     public List<int> FavoritePlayers { get; set; } = [];
 
+    /// <summary>Named custom shortlists (name -> list of player game ids), kept between runs.</summary>
+    public Dictionary<string, List<int>> Shortlists { get; set; } = [];
+
     public static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FMOpenEditor", "settings.json");
 

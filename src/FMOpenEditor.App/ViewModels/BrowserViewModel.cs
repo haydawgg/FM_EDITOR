@@ -54,6 +54,8 @@ public sealed partial class BrowserViewModel : ObservableObject
     private readonly RelationIndex? _relations;
     private readonly Action<Entity>? _transfer;
     private readonly Func<IReadOnlyList<Entity>>? _source;
+    private readonly PresetLibrary _presets;
+    private readonly Action? _shortlistsChanged;
     private List<EntityRow> _selection = [];
     private bool _refreshQueued;
     private bool _isActive = true;
@@ -89,10 +91,12 @@ public sealed partial class BrowserViewModel : ObservableObject
     public IReadOnlyList<PropertyDef> FilterProperties { get; }
     public IReadOnlyList<PropertyDef> EditableProperties { get; }
     public IReadOnlyList<Preset> QuickPresets { get; }
-    public IReadOnlyList<Preset> OtherPresets { get; }
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasOtherPresets))]
+    private IReadOnlyList<Preset> _otherPresets;
     public bool HasOtherPresets => OtherPresets.Count > 0;
     public IReadOnlyList<PresetOpOption> MassOps => PresetOpOption.All;
     public bool IsPeople => Kind is EntityKind.Player or EntityKind.Staff;
+    public bool IsPlayers => Kind == EntityKind.Player;
 
     [ObservableProperty] private string? _searchText;
     [ObservableProperty] private string _summary = "";
@@ -105,10 +109,13 @@ public sealed partial class BrowserViewModel : ObservableObject
     [ObservableProperty] private PropertyDef? _massProperty;
     [ObservableProperty] private PresetOpOption _massOp = PresetOpOption.All[0];
     [ObservableProperty] private string? _massValue;
+    [ObservableProperty] private string _customPresetName = "";
+    [ObservableProperty] private string _shortlistName = "Targets";
 
     public BrowserViewModel(EditorSession session, EntityKind kind, PresetLibrary presets,
         Action<string> status, Action<Entity, Entity> compare, Action<Entity>? navigate = null, RelationIndex? relations = null,
-        Action<Entity>? transfer = null, Func<IReadOnlyList<Entity>>? source = null, string? title = null)
+        Action<Entity>? transfer = null, Func<IReadOnlyList<Entity>>? source = null, string? title = null,
+        Action? shortlistsChanged = null)
     {
         _transfer = transfer;
         _session = session;
@@ -116,6 +123,8 @@ public sealed partial class BrowserViewModel : ObservableObject
         _compare = compare;
         _navigate = navigate ?? Open;
         _relations = relations;
+        _presets = presets;
+        _shortlistsChanged = shortlistsChanged;
         Kind = kind;
         _source = source;
         Title = title ?? PropertyCatalog.Plural(kind);
@@ -142,7 +151,7 @@ public sealed partial class BrowserViewModel : ObservableObject
 
         var forKind = presets.Presets.Where(p => p.Target == kind).ToList();
         QuickPresets = forKind.Where(p => p.Quick).ToList();
-        OtherPresets = forKind.Where(p => !p.Quick).ToList();
+        _otherPresets = forKind.Where(p => !p.Quick).ToList();
 
         session.EntitiesChanged += OnEntitiesChanged;
         session.CopiedStatsChanged += () => Editor?.NotifyCopiedStats();
@@ -413,6 +422,92 @@ public sealed partial class BrowserViewModel : ObservableObject
         {
             _status(ex.Message);
         }
+    }
+
+    [RelayCommand]
+    private void SaveMassEditAsPreset()
+    {
+        if (MassProperty is null) { _status("Choose a property first."); return; }
+        var name = string.IsNullOrWhiteSpace(CustomPresetName)
+            ? $"{MassProperty.Label} {MassOp.Label.ToLowerInvariant()} {MassValue}".Trim()
+            : CustomPresetName.Trim();
+        try
+        {
+            object? value = MassProperty.Kind == ValueKind.Money && MassOp.Op != PresetOp.Multiply && MassValue is not null
+                ? ValueParser.ParseMoney(MassValue)
+                : MassOp.Op is PresetOp.Add or PresetOp.Multiply
+                    ? MassValue
+                    : ValueParser.Parse(_session, MassProperty, MassValue);
+            var preset = new Preset
+            {
+                Name = name,
+                Description = $"Custom preset: {MassProperty.Label} {MassOp.Label.ToLowerInvariant()} {MassValue}",
+                Target = Kind,
+                Scope = PresetScope.Selection,
+                Quick = false,
+                Actions = [new PresetAction { Property = MassProperty.Key, Op = MassOp.Op, Value = value }],
+            };
+            var path = _presets.SaveUserPreset(preset);
+            OtherPresets = _presets.Presets.Where(p => p.Target == Kind && !p.Quick).ToList();
+            CustomPresetName = "";
+            _status($"Saved custom preset '{preset.Name}' to {path}");
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException or IOException)
+        {
+            _status($"Couldn't save preset: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void AddToShortlist()
+    {
+        if (Kind != EntityKind.Player) return;
+        var targets = SelectedEntities.Count > 0 ? SelectedEntities : Rows.Select(r => r.Entity).ToList();
+        if (targets.Count == 0) { _status("No players to add to shortlist."); return; }
+        var name = string.IsNullOrWhiteSpace(ShortlistName) ? "Targets" : ShortlistName.Trim();
+        var settings = AppServices.Settings;
+        if (!settings.Shortlists.TryGetValue(name, out var ids))
+            settings.Shortlists[name] = ids = [];
+        var existing = ids.ToHashSet();
+        var added = 0;
+        foreach (var e in targets)
+        {
+            if (existing.Add(e.Id)) { ids.Add(e.Id); added++; }
+        }
+        settings.Save();
+        _shortlistsChanged?.Invoke();
+        _status($"Shortlist '{name}': added {added} player(s) ({ids.Count} total).");
+    }
+
+    [RelayCommand]
+    private void ExportCsv()
+    {
+        var targets = SelectedEntities.Count > 0 ? SelectedEntities : Rows.Select(r => r.Entity).ToList();
+        if (targets.Count == 0) { _status("Nothing to export."); return; }
+        var cols = ExportColumns();
+        var path = ExportService.SaveFile(ExportService.ToCsv(_session, targets, cols), Title, "csv");
+        _status($"Exported {targets.Count:N0} row(s) to {path}");
+    }
+
+    [RelayCommand]
+    private void ExportJson()
+    {
+        var targets = SelectedEntities.Count > 0 ? SelectedEntities : Rows.Select(r => r.Entity).ToList();
+        if (targets.Count == 0) { _status("Nothing to export."); return; }
+        var cols = ExportColumns();
+        var path = ExportService.SaveFile(ExportService.ToJson(_session, targets, cols), Title, "json");
+        _status($"Exported {targets.Count:N0} row(s) to {path}");
+    }
+
+    private List<(string Key, string Header)> ExportColumns()
+    {
+        var cols = Columns.Select(c => (c.Key, c.Header)).ToList();
+        if (Kind == EntityKind.Player)
+        {
+            foreach (var (k, h) in new[] { ("SecondNation", "Second Nation"), ("TrainedInNation", "Trained In Nation"), ("TrainedAtClub", "Trained At Club") })
+                if (_session.IsSupported(Kind, k) && cols.All(c => c.Key != k)) cols.Add((k, h));
+        }
+        return cols;
     }
 
     [RelayCommand]

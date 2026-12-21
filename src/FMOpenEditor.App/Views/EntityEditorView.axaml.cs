@@ -35,4 +35,10 @@ public partial class EntityEditorView : UserControl
         if (sender is ComboBox { DataContext: ReferenceEditorViewModel vm })
             vm.EnsureOptions();
     }
+
+    private void OnRelationTargetDropDownOpened(object? sender, EventArgs e)
+    {
+        if (sender is ComboBox { DataContext: PersonRelationsTabViewModel vm })
+            vm.EnsureTargets();
+    }
 }

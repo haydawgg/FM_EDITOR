@@ -153,6 +153,11 @@ public sealed class EditorSession : IDisposable
         SetValue(entity, key, value);
 
         if (key == "CurrentAbility") _ability.Forget(entity);
+        else if (key == "IsRetiredFromInternational" && value is false && CanEdit(entity.Kind, "InternationalRetirementDate"))
+        {
+            // Clearing international retirement also resets the stored retirement date so the player is active again.
+            SetValue(entity, "InternationalRetirementDate", null);
+        }
         else if (watched)
         {
             foreach (var (k, v) in _ability.OnAttributeSet(entity, key, before).ToList())
@@ -224,6 +229,18 @@ public sealed class EditorSession : IDisposable
         return n;
     }
 
+    public int UndoAll()
+    {
+        var n = Changes.UndoAll(Database);
+        _names.Clear();
+        _ability.Reset();
+        _searchNames.Clear();
+        NamesChanged?.Invoke();
+        FieldsChanged?.Invoke(null);
+        EntitiesChanged?.Invoke(null);
+        return n;
+    }
+
     public void Discard()
     {
         var pending = Changes.Pending.ToList();
@@ -252,6 +269,12 @@ public sealed class EditorSession : IDisposable
         ValuesChanged?.Invoke();
         FieldsChanged?.Invoke(null);
         EntitiesChanged?.Invoke(null);
+    }
+
+    public void NotifyEntityChanged(Entity entity)
+    {
+        ValuesChanged?.Invoke();
+        EntitiesChanged?.Invoke([entity]);
     }
 
     internal void RaiseValuesChanged()

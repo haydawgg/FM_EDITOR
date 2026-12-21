@@ -16,6 +16,7 @@ public sealed class ChangeSet
     public IReadOnlyCollection<PendingChange> Pending => _pending.Values;
     public int Count => _pending.Count;
     public bool CanUndo => _history.Count > 0;
+    public int UndoCount => _history.Count;
 
     public event Action? Changed;
 
@@ -90,6 +91,18 @@ public sealed class ChangeSet
         }
         finally { Changed?.Invoke(); }
         return batch.Changes.Count;
+    }
+
+    /// <summary>
+    /// Reverts every saved batch newest-to-oldest. Stops on the first batch refused by the game
+    /// (leaving any earlier batches in history) and returns the total number of reverted changes.
+    /// </summary>
+    public int UndoAll(IGameDatabase db)
+    {
+        var total = 0;
+        while (_history.Count > 0)
+            total += UndoLastCommit(db);
+        return total;
     }
 
     public void Discard()
