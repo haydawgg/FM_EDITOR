@@ -36,16 +36,27 @@ public class FilterRowTests
     }
 
     [Fact]
-    public void Category_box_limits_the_property_box()
+    public void Field_picker_matches_label_and_category_and_keeps_selection_on_null()
     {
         using var s = new EditorSession(new DemoDatabase());
         var row = new FilterRowViewModel(s, PropertyCatalog.For(EntityKind.Player));
         Assert.Equal("Age", row.SelectedProperty!.Key);
-        Assert.Equal(row.SelectedProperty.Category, row.SelectedCategory);
 
-        row.SelectedCategory = "Technical";
-        Assert.All(row.CategoryProperties, p => Assert.Equal("Technical", p.Category));
-        Assert.Equal(row.CategoryProperties[0], row.SelectedProperty);
+        var pot = row.Properties.First(p => p.Key == "PotentialAbility");
+        var finishing = row.Properties.First(p => p.Key == "Attr.Finishing");
+
+        Assert.True(FilterRowViewModel.MatchesProperty(null, pot));
+        Assert.True(FilterRowViewModel.MatchesProperty("  ", pot));
+        Assert.True(FilterRowViewModel.MatchesProperty("pot", pot));
+        Assert.True(FilterRowViewModel.MatchesProperty("technical", finishing));
+        Assert.False(FilterRowViewModel.MatchesProperty("goalkeeping", finishing));
+        Assert.False(FilterRowViewModel.MatchesProperty("age", "not-a-property"));
+
+        row.SelectedProperty = pot;
+        Assert.Equal(pot, row.SelectedProperty);
+        // Free-typed text that doesn't resolve to a PropertyDef passes null; keep the previous selection.
+        row.SelectedProperty = null;
+        Assert.Equal(pot, row.SelectedProperty);
     }
 
     [Fact]

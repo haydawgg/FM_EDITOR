@@ -56,6 +56,21 @@ public partial class BrowserView : UserControl
         };
     }
 
+    private void OnFieldPickerLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is AutoCompleteBox box) box.ItemFilter = FilterRowViewModel.MatchesProperty;
+    }
+
+    private void OnFieldPickerGotFocus(object? sender, GotFocusEventArgs e)
+    {
+        if (sender is AutoCompleteBox box) box.IsDropDownOpen = true;
+    }
+
+    private void OnFieldPickerPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is AutoCompleteBox box) box.IsDropDownOpen = true;
+    }
+
     /// <summary>Selects a row opened from elsewhere and scrolls it into view.</summary>
     private void Reveal(EntityRow row)
     {

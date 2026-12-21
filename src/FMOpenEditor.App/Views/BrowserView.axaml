@@ -78,6 +78,58 @@
           </TextBox>
         </Grid>
 
+        <!-- Quick range filters (People only: Player & Staff) -->
+        <WrapPanel x:Name="QuickFilterBar" DockPanel.Dock="Top" Margin="0,0,0,8" ItemSpacing="14" LineSpacing="6"
+                   IsVisible="{Binding IsPeople}">
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <TextBlock Classes="eyebrow" Text="AGE" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <NumericUpDown Classes="quick-range" Value="{Binding AgeMin}" Watermark="min" FormatString="0"
+                           Minimum="10" Maximum="120" ShowButtonSpinner="True" AllowSpin="True" />
+            <TextBlock Classes="muted" Text="–" VerticalAlignment="Center" />
+            <NumericUpDown Classes="quick-range" Value="{Binding AgeMax}" Watermark="max" FormatString="0"
+                           Minimum="10" Maximum="120" ShowButtonSpinner="True" AllowSpin="True" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" ToolTip.Tip="CA = Current ability (1–200)">
+            <TextBlock Classes="eyebrow" Text="CA" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <NumericUpDown Classes="quick-range" Value="{Binding CaMin}" Watermark="min" FormatString="0"
+                           Minimum="1" Maximum="200" ShowButtonSpinner="True" AllowSpin="True" />
+            <TextBlock Classes="muted" Text="–" VerticalAlignment="Center" />
+            <NumericUpDown Classes="quick-range" Value="{Binding CaMax}" Watermark="max" FormatString="0"
+                           Minimum="1" Maximum="200" ShowButtonSpinner="True" AllowSpin="True" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" ToolTip.Tip="PA = Potential ability (1–200)">
+            <TextBlock Classes="eyebrow" Text="PA" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <NumericUpDown Classes="quick-range" Value="{Binding PaMin}" Watermark="min" FormatString="0"
+                           Minimum="1" Maximum="200" ShowButtonSpinner="True" AllowSpin="True" />
+            <TextBlock Classes="muted" Text="–" VerticalAlignment="Center" />
+            <NumericUpDown Classes="quick-range" Value="{Binding PaMax}" Watermark="max" FormatString="0"
+                           Minimum="1" Maximum="200" ShowButtonSpinner="True" AllowSpin="True" />
+          </StackPanel>
+          <Button Classes="link" Content="Reset" VerticalAlignment="Center"
+                  Command="{Binding ResetQuickFiltersCommand}" IsVisible="{Binding HasQuickFilters}" />
+        </WrapPanel>
+
+        <!-- Quick search chips (non-destructive filters, separate from edit PRESETS) -->
+        <WrapPanel x:Name="QuickSearchRow" DockPanel.Dock="Top" Margin="0,0,0,4" IsVisible="{Binding IsPeople}">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,10,6">
+            <c:Icon Kind="search" Size="14" TextElement.Foreground="{DynamicResource AccentBrush}" />
+            <TextBlock Text="QUICK SEARCH" Classes="eyebrow" VerticalAlignment="Center" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding QuickSearchChips}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:QuickSearchChipViewModel">
+                <Button Classes="chip" Classes.active="{Binding IsActive}"
+                        Content="{Binding Label}" ToolTip.Tip="{Binding Tooltip}"
+                        Command="{Binding #Root.((vm:BrowserViewModel)DataContext).ApplyQuickChipCommand}"
+                        CommandParameter="{Binding}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </WrapPanel>
+
         <!-- Presets -->
         <WrapPanel x:Name="TourPresets" DockPanel.Dock="Top" Margin="0,0,0,6">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,10,6">
@@ -123,12 +175,19 @@
                 <DataTemplate x:DataType="vm:FilterRowViewModel">
                   <!-- Wraps onto a second line when the panel is too narrow for a whole row (e.g. "between … and …"). -->
                   <WrapPanel ItemSpacing="6" LineSpacing="6" Margin="0,2">
-                    <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" Width="130" />
-                    <ComboBox ItemsSource="{Binding CategoryProperties}" SelectedItem="{Binding SelectedProperty}" Width="170">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="model:PropertyDef"><TextBlock Text="{Binding Label}" /></DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
+                    <AutoCompleteBox ItemsSource="{Binding Properties}" SelectedItem="{Binding SelectedProperty}"
+                                     ValueMemberBinding="{Binding Label}" MinimumPrefixLength="0" FilterMode="Custom"
+                                     Width="240" Watermark="Search field…" Loaded="OnFieldPickerLoaded"
+                                     GotFocus="OnFieldPickerGotFocus" PointerPressed="OnFieldPickerPointerPressed">
+                      <AutoCompleteBox.ItemTemplate>
+                        <DataTemplate x:DataType="model:PropertyDef">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding Label}" />
+                            <TextBlock Text="{Binding Category}" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </AutoCompleteBox.ItemTemplate>
+                    </AutoCompleteBox>
                     <ComboBox ItemsSource="{Binding Ops}" SelectedItem="{Binding Op}" Width="120" IsVisible="{Binding HasOp}" />
                     <ComboBox ItemsSource="{Binding ChoiceOps}" SelectedItem="{Binding ChoiceOp}" Width="85" IsVisible="{Binding IsChoice}" />
                     <ComboBox ItemsSource="{Binding PositionOps}" SelectedItem="{Binding PositionOp}" Width="120" IsVisible="{Binding IsPosition}" />

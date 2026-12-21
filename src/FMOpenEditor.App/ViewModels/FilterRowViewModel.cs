@@ -35,29 +35,29 @@ public sealed partial class FilterRowViewModel : ObservableObject
         Properties = properties;
         _selectedProperty = properties.FirstOrDefault(p => p.Key == "Age") ?? properties.FirstOrDefault();
         _op = OpOption.All[0];
-        Categories = properties.Select(p => p.Category).Distinct().ToList();
-        _selectedCategory = _selectedProperty?.Category;
     }
 
     public IReadOnlyList<PropertyDef> Properties { get; }
 
-    /// <summary>The first box picks a category ("Profile", "Technical"...), the second a property in it.</summary>
-    public IReadOnlyList<string> Categories { get; }
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CategoryProperties))] private string? _selectedCategory;
-    public IReadOnlyList<PropertyDef> CategoryProperties => Properties.Where(p => p.Category == SelectedCategory).ToList();
-
-    partial void OnSelectedCategoryChanged(string? value)
+    /// <summary>Matches the searchable field picker against both the field label and its category.</summary>
+    public static bool MatchesProperty(string? search, object? item)
     {
-        OnPropertyChanged(nameof(CategoryProperties));
-        if (SelectedProperty?.Category != value) SelectedProperty = CategoryProperties.FirstOrDefault();
+        if (item is not PropertyDef p) return false;
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        var s = search.Trim();
+        return p.Label.Contains(s, StringComparison.OrdinalIgnoreCase)
+               || p.Category.Contains(s, StringComparison.OrdinalIgnoreCase);
     }
 
-    // The property box writes null while its list is swapped; keep the category then.
+    // Free-typed text that isn't a real field sends null; keep the previous selection so the row never flickers.
     // The value list box swaps its items too, so it gets its new list before its new pick.
-    partial void OnSelectedPropertyChanged(PropertyDef? value)
+    partial void OnSelectedPropertyChanged(PropertyDef? oldValue, PropertyDef? newValue)
     {
-        if (value is null) return;
-        SelectedCategory = value.Category;
+        if (newValue is null)
+        {
+            if (oldValue is not null) _selectedProperty = oldValue;
+            return;
+        }
         OnPropertyChanged(nameof(ValueChoices));
         SelectedValueChoice = ValueChoices.FirstOrDefault();
     }

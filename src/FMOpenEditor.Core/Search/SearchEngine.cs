@@ -50,11 +50,63 @@ public static class SearchEngine
             .ToList();
 
         var sortKey = query.SortKey is { } k && session.IsSupported(query.Kind, k) ? k : null;
+        var sourceList = query.Source as IReadOnlyList<Entity> ?? (query.Source ?? session.GetAll(query.Kind)).ToList();
+
+        // Fast batch pre-filtering for Age/CA/PA on large live databases (~15 ms vs 200k+ sequential syscalls).
+        IReadOnlyList<Entity> candidates = sourceList;
+        var remainingFilters = filters;
+        if (sourceList.Count >= 256 && filters.Count > 0)
+        {
+            var fastFilters = filters.Where(f => f.Filter.Property is "Age" or "CurrentAbility" or "PotentialAbility").ToList();
+            if (fastFilters.Count > 0)
+            {
+                var readCache = new Dictionary<string, IReadOnlyList<object?>>();
+                foreach (var f in fastFilters)
+                {
+                    var key = f.Filter.Property == "Age" ? "DateOfBirth" : f.Filter.Property;
+                    if (!readCache.ContainsKey(key))
+                        readCache[key] = session.Database.ReadMany(sourceList, key);
+                }
+                var hasStaged = session.Changes.Count > 0;
+                var gameDate = session.GameDate;
+                var kept = new List<Entity>(sourceList.Count / 4 + 16);
+                for (var i = 0; i < sourceList.Count; i++)
+                {
+                    var e = sourceList[i];
+                    var ok = true;
+                    foreach (var f in fastFilters)
+                    {
+                        var key = f.Filter.Property;
+                        object? val;
+                        if (key == "Age")
+                        {
+                            var dobObj = hasStaged && session.Changes.TryGet(e, "DateOfBirth", out var sd) ? sd : readCache["DateOfBirth"][i];
+                            if (dobObj is not DateOnly dob) { val = null; }
+                            else
+                            {
+                                var age = gameDate.Year - dob.Year;
+                                if (gameDate < dob.AddYears(age)) age--;
+                                val = age;
+                            }
+                        }
+                        else
+                        {
+                            val = hasStaged && session.Changes.TryGet(e, key, out var sv) ? sv : readCache[key][i];
+                        }
+                        if (!Matches(val, f.Filter.Op, f.A, f.B)) { ok = false; break; }
+                    }
+                    if (ok) kept.Add(e);
+                }
+                candidates = kept;
+                remainingFilters = filters.Where(f => f.Filter.Property is not ("Age" or "CurrentAbility" or "PotentialAbility")).ToList();
+            }
+        }
+
         var results = new List<Entity>();
-        foreach (var e in query.Source ?? session.GetAll(query.Kind))
+        foreach (var e in candidates)
         {
             if (text.Length > 0 && !session.SearchNameOf(e).Contains(text, StringComparison.Ordinal)) continue;
-            if (!filters.All(f => Matches(session.TryRead(e, f.Filter.Property), f.Filter.Op, f.A, f.B))) continue;
+            if (remainingFilters.Count > 0 && !remainingFilters.All(f => Matches(session.TryRead(e, f.Filter.Property), f.Filter.Op, f.A, f.B))) continue;
             results.Add(e);
             if (sortKey is null && results.Count >= query.Limit) break;
         }
