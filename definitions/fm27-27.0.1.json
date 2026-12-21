@@ -40,6 +40,14 @@
       "moduleOffset": null,
       "deref": [],
       "description": "Global list of nations."
+    },
+    "GameDate": {
+      "pattern": "0f b7 3d ?? ?? ?? ?? 81 e7 ff 01 00 00 0f b7 15 ?? ?? ?? ?? 44 0f b7 40 02 b8 6d 01 00 00 66 44 39 c2",
+      "dispOffset": 3,
+      "instructionLength": 7,
+      "moduleOffset": null,
+      "deref": [],
+      "description": "Current in-game date (global FM date; low 9 bits of word 0 = day of year, word 1 = year)."
     }
   },
   "collections": {
@@ -5468,6 +5476,14 @@
     }
   },
   "dateDayBase": 1,
+  "gameDateRoot": "GameDate",
+  "gameDate": {
+    "offset": "0x0",
+    "type": "fmDate",
+    "scale": 1,
+    "maxLength": 64,
+    "verified": true
+  },
   "abilityWeights": {
     "Pos.GK": {
       "const": -125.627,

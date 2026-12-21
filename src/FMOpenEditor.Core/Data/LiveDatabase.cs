@@ -53,15 +53,23 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
         Refresh();
     }
 
+    private DateOnly _cachedGameDate;
+    private long _gameDateExpiresAt;
+
     public DateOnly GameDate
     {
         get
         {
+            var now = Environment.TickCount64;
+            if (now < _gameDateExpiresAt) return _cachedGameDate;
+            var date = DateOnly.FromDateTime(DateTime.Today);
             if (_def.GameDate is { IsMapped: true } f && _def.GameDateRoot is { } r && _roots.TryGetValue(r, out var root))
             {
-                if (ReadField(root, f, ValueKind.Date) is DateOnly d) return d;
+                if (ReadField(root, f, ValueKind.Date) is DateOnly d) date = d;
             }
-            return DateOnly.FromDateTime(DateTime.Today);
+            _cachedGameDate = date;
+            _gameDateExpiresAt = now + 1000;
+            return date;
         }
     }
 
@@ -100,6 +108,7 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
 
     public void Refresh()
     {
+        _gameDateExpiresAt = 0;
         _entities.Clear();
         _byId.Clear();
         _byAddress.Clear();
@@ -696,7 +705,8 @@ public sealed partial class LiveDatabase : IGameDatabase, IPatchJournal
         {
             case FieldType.FmDate:
                 var packed = _memory.ReadUInt32(addr);
-                var day = (int)(packed & 0xFFFF) - _def.DateDayBase;
+                // FM stores flags / time-of-day ticks in bits 9..15 of the low word; day of year is bits 0..8.
+                var day = (int)(packed & 0x1FF) - _def.DateDayBase;
                 var year = (int)(packed >> 16);
                 if (year is < 1 or > 9999 || day < 0) return null;
                 if (_def.DateDayBase == 1 && year <= 1900) return null;
